@@ -116,21 +116,46 @@ semihost console.
 whose `World` token is *stolen across an exception boundary*:
 
 ```sh
-make lean-irq-run   # -> "init", "irq", "returned", parked
-make lean-irq-test  # headless: same three lines, exit 0
+make lean-irq-run   # -> "init", "irq", "irq", "returned", parked
+make lean-irq-test  # headless: same lines, exit 0
 ```
 
 The choreography: main prints `init`, swaps the world into a C-owned
 cell (so main holds only a filler token — it has *lost* the world),
-configures IRQ13 in the NVIC (priority + `ISER0`) and pends it in
-software (`ISPR0` set-pending). The core vectors the exception through
-the table slot into the C trampoline `lean_irq13_isr`, which calls the
-exported Lean handler — **no arguments, no return value** in the C ABI
-(Lean type `Unit → UInt8`; the unboxed byte is what "void" looks like to
-a compiler without effects). The handler steals the world from the cell,
-prints `irq` through it, swaps it back, and *returns*; main resumes at
-the pend, swaps the world back out (it is the ISR's world — ownership
-tracked through the theft), prints `returned`, and exits/parks.
+configures IRQ13 in the NVIC (priority + `ISER0`) and pends it twice
+(`ISPR0` set-pending). The hardware takes the exception each time, and
+**the C trampoline owns the world handshake**: `lean_irq13_isr` steals
+the live token from the cell, calls the exported Lean handler *as the
+plain function on the token that it is*, and swaps the handler's final
+token back for main. The handler's type — `Eff Unit`, whnf
+`World → World` — is the unboxed C ABI `uint8_t (uint8_t)` itself:
+
+```lean
+@[export lean_irq_handler]
+unsafe def irqHandler : Eff Unit :=
+  println "irq"
+```
+
+Because the body mentions its argument, codegen has no closed term to
+freeze — every interrupt runs the full chain. (The earlier no-argument
+handler *was* a closed term: memoized into a `lean_uint8_once` cell, it
+printed once and swallowed the second pend — the float-gotcha below,
+live at an interrupt boundary. See git f6f0f44.) Main's second
+`swapWorld` resumes the chain *with the ISR's world*, prints
+`returned`, and exits/parks.
+
+`LeanBareMetal/Eff.lean` is the device-effect monad that hides the
+world-passing: `Eff α` *is* the wire (`World → World`), so `do` blocks
+lower to exactly the hand-written `let w := ...` chain — verified in
+generated C: no pairs, closures, or allocations; the `@[inline]`s are
+load-bearing. Deliberately *not* `StateM World`: its per-statement pair
+allocation is banned on this device, and in an ISR absolutely. The one
+price is a `bind` whose carrier cannot produce its `α`, so it hands the
+continuation an unspecified junk value (the `unsafe` tax; never
+inspected — every action is `Eff Unit`). `println` walks a `String`'s
+bytes through a C bridge (`lean_semi_puts`) that reads the flash-static
+string object in place — see the `s.bytes` gotcha below for why not in
+Lean.
 
 Requirements: elan/lake on PATH; the `lean-toolchain` file pins the
 toolchain version used to derive `LEANTC` (headers come from the elan
@@ -140,6 +165,61 @@ install; the runtime `.c` sources are not shipped with it, hence
 Device-module rules (`LeanBareMetal/Device.lean`): no `List`/`Array`/
 `String`/IO/deriving (they reference compiled `Init` code we cannot produce
 for ARM); values stay under 2^30 so bignum fallbacks remain dead code.
+(`String` entered the device vocabulary later, deliberately: literals
+are *static* objects, and `lean_semi_puts` reads them without ever
+copying — see the `s.bytes` gotcha.)
+
+### RTIC: tasks and resources, codegen written by hand
+
+`LeanBareMetal/Rtic.lean` is the third Lean firmware
+(`firmware-rtic.elf`): the canonical RTIC shared-counter app with the
+output RTIC's procedural macro would generate *written by hand*, so the
+target is agreed before automating it.
+
+```sh
+make lean-rtic-run   # -> init / t1 pre / t2 1 / t1 post / idle count 1, parked
+make lean-rtic-test  # headless: exact console SEQUENCE (not just lines), exit 0
+```
+
+Task = interrupt = one NVIC priority level; NVIC preemption IS the
+scheduler. `init` runs alone (before any ISER write — protocol-free by
+construction) and fills the resource pool: `COUNT`, a C global touched
+only through world-threaded externs, so no Lean value ever materializes
+and nothing allocates. `task1` (IRQ13, level 2) runs `lock 1 { COUNT++ }`
+then pends task2 — which *preempts it* (IRQ14, level 1; top user of
+COUNT, hence DIRECT access, no lock) — and prints `t2 1`: the locked
+increment crossed the preemption edge upward. Idle (thread mode, lowest)
+prints the final COUNT under the same ceiling. The console trace is the
+static **DMA trace** for COUNT: order of execution dynamic (NVIC
+decides), order of memory effects static (the analysis decides) — the
+distinction that makes it concurrency-safe.
+
+`lock` is the BASEPRI ceiling protocol as an endomorphism sandwich
+(`basepri c; act; basepri 0`) with the ceiling *computed* — `max` of the
+resource's user priorities, never chosen. The `Rtic.lean` header is the
+full protocol doc — proof obligations, the LIFO claim protocol (live
+claims always form the exception stack; admissible concurrency = stack
+levels with disjoint claim sets), the deadlock-freedom argument (claims
+never wait; masking is not holding-and-waiting), and the configuration
+the generator must REFUSE to emit (a resource shared at level 0:
+BASEPRI 0 means masking-disabled, level 0 cannot be gated).
+
+### Where this goes next
+
+1. **A third task with disjoint resources** — to make the admissible
+   concurrency (overlapping stack levels, disjoint claim sets, no lock
+   anywhere) observable in a console trace.
+2. **The generator rung** — a dependency-tracked `lake exe` (a build
+   step, NOT a macro writing files) synthesizing `Rtic.lean`'s
+   GENERATED SECTION from task/resource declarations: compute ceilings,
+   derive DMA traces, reject the level-0 case (its first negative test).
+   The ambition is a *typed* analysis — ceilings as indices, claims as
+   indexed capabilities — not just emitted glue; RTIC keeps its
+   analysis in macro codegen outside the type system, and Lean can do
+   better.
+3. **Retire the junk-`α` `bind`** (the `Eff` monad's `unsafe` tax, see
+   `Eff.lean`) if the typed analysis supplies honest capability
+   structure to replace it.
 
 ## Layout
 
@@ -151,13 +231,19 @@ linker/           lm3s6965evb.ld — matches the QEMU machine's memory map
 gdb/gdbinit       attach script used by `make gdb`
 LeanBareMetal/    Lean 4 library (Basic: verified sieve; Machine: toy ISA
                   semantics; Device: cross-compiled firmware subset;
-                  Rt/Alloc.lean: the proven allocator spec)
+                  Eff: device-effect monad (hides world-passing);
+                  Irq: NVIC handler on the vector; Rtic: RTIC scheduler
+                  demo; Rt/Alloc.lean: the proven allocator spec)
 device/           lean_rt.c (mini runtime + recycling allocator),
-                  lean_shims.c (semihost externs + counters),
-                  lean_irq.c (NVIC bridges + world cell + ISR trampoline),
-                  device_main.c / irq_main.c (the two boot glues)
+                  lean_shims.c (semihost externs + counters + puts
+                  bridge), lean_irq.c (NVIC bridges + world cell + ISR
+                  trampoline), lean_rtic.c (RTIC scheduler: resource
+                  pool, BASEPRI ceiling, task trampolines),
+                  device_main.c / irq_main.c / rtic_main.c (boot glues)
 Main.lean         host entry point (prints the two verified examples)
-Makefile          C build / run / debug / gdb / test + lean / lean-run / lean-test
+Makefile          C build / run / debug / gdb / test; lean / lean-irq /
+                  lean-rtic (each with -run / -test / -debug / -gdb);
+                  fmt / fmt-check (lean-fmt via lake)
 ```
 
 ## Notes & gotchas (learned the hard way)
@@ -203,6 +289,29 @@ Makefile          C build / run / debug / gdb / test + lean / lean-run / lean-te
   `w.stamp`, and `entry` threads its C-supplied argument `x` through
   `initWorld x` so nothing downstream is closed. When the recycle test
   says `frees < allocs`, suspect floating before suspecting the allocator.
+- Same float law, live at an interrupt boundary: a handler of type
+  `Unit → UInt8` whose body never mentions its argument is a *closed
+  effect chain* -- memoized into a once-cell, it ran once and the second
+  pend printed nothing. The cure is semantic, not a hack: the exported
+  handler IS a `World → World` function (the trampoline passes the
+  stolen token), so the chain is open by construction.
+- A `String`'s `s.bytes` is NOT a field peek: it codegens to
+  `lean_string_to_utf8`, which COPIES into a fresh `ByteArray` per call
+  (allocation -- banned in an ISR -- and a symbol the minimal runtime
+  link does not carry). Hence `lean_semi_puts`: C walks the flash-static
+  `lean_string_object` (`m_rc = 0`, "permanent") in place.
+- **BASEPRI's zero means "masking disabled"** -- level 0 can never be
+  gated, so a resource shared with a priority-0 task is unsatisfiable
+  under the ceiling protocol. That is a build-time refusal (generator
+  error), never a runtime state.
+- The multi-arch stock `gdb` misreads *symbolic* expressions for this
+  target (`p g_irq_count` says 0; `dprintf` with `$psr & 0x1ff` errors
+  "not a number or boolean"). `arm-none-eabi-nm` for addresses, then raw
+  `x/1wx 0x20000…` -- those are always right.
+- lean-fmt (`make fmt` / `fmt-check`, the same engine backs VS Code
+  formatting via a generic-lsp-proxy) refuses to format a file that
+  fails to elaborate, and NEVER re-indents: in Lean, leading whitespace
+  is syntax, so indentation bugs are yours alone.
 - Software-pending an IRQ: write the IRQ bit to **`NVIC ISPR0`**
   (`0xE000_E200`), not `STIR` (`0xE000_E000`). QEMU 11.1.3 accepts the
   STIR write silently and never pends it; the ISPR bit triggers as
