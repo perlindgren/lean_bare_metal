@@ -110,6 +110,28 @@ builds a variant that traces every alloc (`A sz=… -> ptr`), free-list push
 (`P cls=… blk=… tag=… nobj=…`) and fast-path free (`f ptr`) to the
 semihost console.
 
+### Interrupts: a Lean function on the vector table
+
+`LeanBareMetal/Irq.lean` builds a second firmware (`firmware-irq.elf`)
+whose `World` token is *stolen across an exception boundary*:
+
+```sh
+make lean-irq-run   # -> "init", "irq", "returned", parked
+make lean-irq-test  # headless: same three lines, exit 0
+```
+
+The choreography: main prints `init`, swaps the world into a C-owned
+cell (so main holds only a filler token — it has *lost* the world),
+configures IRQ13 in the NVIC (priority + `ISER0`) and pends it in
+software (`ISPR0` set-pending). The core vectors the exception through
+the table slot into the C trampoline `lean_irq13_isr`, which calls the
+exported Lean handler — **no arguments, no return value** in the C ABI
+(Lean type `Unit → UInt8`; the unboxed byte is what "void" looks like to
+a compiler without effects). The handler steals the world from the cell,
+prints `irq` through it, swaps it back, and *returns*; main resumes at
+the pend, swaps the world back out (it is the ISR's world — ownership
+tracked through the theft), prints `returned`, and exits/parks.
+
 Requirements: elan/lake on PATH; the `lean-toolchain` file pins the
 toolchain version used to derive `LEANTC` (headers come from the elan
 install; the runtime `.c` sources are not shipped with it, hence
@@ -131,7 +153,9 @@ LeanBareMetal/    Lean 4 library (Basic: verified sieve; Machine: toy ISA
                   semantics; Device: cross-compiled firmware subset;
                   Rt/Alloc.lean: the proven allocator spec)
 device/           lean_rt.c (mini runtime + recycling allocator),
-                  lean_shims.c (semihost externs + counters), device_main.c
+                  lean_shims.c (semihost externs + counters),
+                  lean_irq.c (NVIC bridges + world cell + ISR trampoline),
+                  device_main.c / irq_main.c (the two boot glues)
 Main.lean         host entry point (prints the two verified examples)
 Makefile          C build / run / debug / gdb / test + lean / lean-run / lean-test
 ```
@@ -179,6 +203,10 @@ Makefile          C build / run / debug / gdb / test + lean / lean-run / lean-te
   `w.stamp`, and `entry` threads its C-supplied argument `x` through
   `initWorld x` so nothing downstream is closed. When the recycle test
   says `frees < allocs`, suspect floating before suspecting the allocator.
+- Software-pending an IRQ: write the IRQ bit to **`NVIC ISPR0`**
+  (`0xE000_E200`), not `STIR` (`0xE000_E000`). QEMU 11.1.3 accepts the
+  STIR write silently and never pends it; the ISPR bit triggers as
+  specified. Both are "set pending" — ISPR is the portable path.
 - The free-list link must be written *into* the block before it becomes
   the head (`*(void **)p = r->free_head;` then `r->free_head = p;`). A
   freed block's old payload is **not** a link: skipping that write made

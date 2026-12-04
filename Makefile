@@ -131,25 +131,36 @@ LAKE     ?= lake
 LEANVER  := $(shell sed -n 's|^leanprover/lean4:||p' lean-toolchain)
 LEANTC   ?= $(HOME)/.elan/toolchains/leanprover--lean4---$(LEANVER)
 LEAN_GEN := .lake/build/ir/LeanBareMetal/Device.c
+IRQ_GEN  := .lake/build/ir/LeanBareMetal/Irq.c
 LEAN_ELF := $(BUILD)/firmware-lean.elf
+IRQ_ELF  := $(BUILD)/firmware-irq.elf
 
 LEANCFLAGS := -mcpu=cortex-m3 -mthumb -Os -g3 -Wall -Wextra \
               -Isrc -I$(LEANTC)/include \
               -ffunction-sections -fdata-sections $(EXTRACFLAGS)
 LEANLDFLAGS := -mcpu=cortex-m3 -mthumb -T $(LDSCRIPT) -nostdlib -nostartfiles \
                -Wl,--gc-sections -Wl,-Map=$(LEAN_ELF).map -Wl,--build-id=none
+IRQ_LDFLAGS := $(patsubst %$(LEAN_ELF).map,%$(IRQ_ELF).map,$(LEANLDFLAGS))
 
 LEAN_OBJS := $(addprefix $(BUILD)/, lean_rt.o lean_shims.o device_main.o \
               startup.o Device_gen.o)
+# firmware-irq: the NVIC demo. Device_gen.o because Irq imports the Device
+# module (its generated initializer chains to Device's).
+IRQ_OBJS  := $(addprefix $(BUILD)/, lean_rt.o lean_shims.o lean_irq.o \
+              irq_main.o startup.o Device_gen.o Irq_gen.o)
 
-.PHONY: lean lean-gen lean-run lean-test lean-debug lean-gdb
+.PHONY: lean lean-gen lean-run lean-test lean-debug lean-gdb \
+        lean-irq lean-irq-run lean-irq-test
 
 lean-gen:
-	$(LAKE) build LeanBareMetalDevice
+	$(LAKE) build LeanBareMetalDevice LeanBareMetalIrq
 
 lean: lean-gen $(LEAN_ELF)
 
-$(BUILD)/Device_gen.o: $(LEAN_GEN) | $(BUILD)
+lean-irq: lean-gen $(IRQ_ELF)
+
+# Generated-C objects: Device_gen.o <- Device.c, Irq_gen.o <- Irq.c
+$(BUILD)/%_gen.o: .lake/build/ir/LeanBareMetal/%.c | $(BUILD)
 	$(CC) -mcpu=cortex-m3 -mthumb -Os -g3 -w -Isrc -I$(LEANTC)/include \
 	      -ffunction-sections -fdata-sections -c $< -o $@
 
@@ -158,6 +169,10 @@ $(BUILD)/%.o: device/%.c | $(BUILD)
 
 $(LEAN_ELF): $(LEAN_OBJS) $(LDSCRIPT) | $(BUILD)
 	$(CC) $(LEAN_OBJS) $(LEANLDFLAGS) -o $@
+	$(SIZE) $@
+
+$(IRQ_ELF): $(IRQ_OBJS) $(LDSCRIPT) | $(BUILD)
+	$(CC) $(IRQ_OBJS) $(IRQ_LDFLAGS) -o $@
 	$(SIZE) $@
 
 lean-run: lean
@@ -202,4 +217,29 @@ lean-test:
 		echo "LEAN-ON-METAL TEST PASS"; \
 	else \
 		echo "LEAN-ON-METAL TEST FAIL (exit $$rc)"; exit 1; \
+	fi
+
+# ---------------------------------------------------------------------------
+# NVIC demo on Lean: entry prints "init", parks the world token in a C cell,
+# arms IRQ13 and software-pends it via STIR. The vector table routes the
+# exception through the C trampoline into the Lean handler, which steals
+# the world, prints "irq", gives the world back and RETURNS; main resumes,
+# re-steals the world, prints "returned" and exits/parks.
+# ---------------------------------------------------------------------------
+
+lean-irq-run: lean-irq
+	$(QEMU) -machine $(MACHINE) -nographic -semihosting -kernel $(IRQ_ELF)
+	# parked after "returned" -> leave console with Ctrl-A then x
+
+lean-irq-test:
+	@$(MAKE) --no-print-directory BUILD=$(TESTBUILD) EXTRACFLAGS="$(TESTDEFS)" lean-irq >/dev/null
+	@out=$$($(QEMU) -machine $(MACHINE) -nographic -semihosting \
+	         -kernel $(TESTBUILD)/firmware-irq.elf 2>&1); rc=$$?; \
+	echo "$$out" | tr -d '\r'; \
+	if [ $$rc -eq 0 ] && echo "$$out" | tr -d '\r' | grep -q '^init$$' \
+	   && echo "$$out" | tr -d '\r' | grep -q '^irq$$' \
+	   && echo "$$out" | tr -d '\r' | grep -q '^returned$$'; then \
+		echo "LEAN-IRQ TEST PASS"; \
+	else \
+		echo "LEAN-IRQ TEST FAIL (exit $$rc)"; exit 1; \
 	fi

@@ -21,6 +21,14 @@ void Default_Handler(void)
         ;
 }
 
+/* Vector slot for IRQ13. The irq firmware overrides this weak stub with
+ * the real trampoline (device/lean_irq.c) that calls into Lean; the other
+ * firmwares keep the park default and never enable the IRQ anyway. */
+__attribute__((weak)) void lean_irq13_isr(void)
+{
+    Default_Handler();
+}
+
 void Reset_Handler(void)
 {
     uint32_t *src, *dst;
@@ -64,9 +72,9 @@ void (*const vectors[])(void) = {
     Default_Handler,          /* 14: PendSV                      */
     Default_Handler,          /* 15: SysTick                     */
     /* LM3S6965 external interrupts, IRQ0..IRQ34 */
-    IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT,
-    IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT,
-    IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT,
+    IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT,     /*  0- 4 */
+    IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT,     /*  5- 9 */
+    IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, lean_irq13_isr, IRQ_DEFAULT,  /* 10-14 */
     IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT,
     IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT,
     IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT,

@@ -12,6 +12,12 @@ name = "LeanBareMetalDevice"
 roots = ["LeanBareMetal.Device"]
 precompile = false
 
+# NVIC interrupt demo (imports the Device subset for World + semihosting).
+[[lean_lib]]
+name = "LeanBareMetalIrq"
+roots = ["LeanBareMetal.Irq"]
+precompile = false
+
 [[lean_exe]]
 name = "lean_bare_metal"
 root = "Main"
