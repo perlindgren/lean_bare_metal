@@ -34,7 +34,8 @@
 
 namespace LeanBareMetal.Rt
 
-abbrev Addr := Nat
+abbrev Addr :=
+  Nat
 
 /-! ## One size class -/
 
@@ -42,13 +43,13 @@ abbrev Addr := Nat
     `base`. Positivity `0 < sz` is carried as a hypothesis where needed. -/
 structure Class where
   base : Addr
-  sz   : Nat
-  cnt  : Nat
+  sz : Nat
+  cnt : Nat
 
 /-- State of one class: `m` blocks carved out of the region, and the LIFO
     of addresses handed back by `release`. -/
 structure ClState where
-  m    : Nat
+  m : Nat
   free : List Addr
 
 /-- Address of the `k`-th block of class `cl`. -/
@@ -65,10 +66,7 @@ def carve (cl : Class) (s : ClState) : Addr :=
 def alloc (cl : Class) (s : ClState) : Option (Addr × ClState) :=
   match s.free with
   | a :: as => some (a, { s with free := as })
-  | [] =>
-      if s.m < cl.cnt
-      then some (carve cl s, { s with m := s.m + 1 })
-      else none
+  | [] => if s.m < cl.cnt then some (carve cl s, { s with m := s.m + 1 }) else none
 
 /-- The release step of `lean_dec_ref_cold` (after its recursive field
     decrements). Protocol obligation -- only the current owner, once --
@@ -80,8 +78,7 @@ def release (_cl : Class) (s : ClState) (a : Addr) : ClState :=
     a carved block of this class. `reducible` so proofs can destructure it. -/
 @[reducible]
 def ClWF (cl : Class) (s : ClState) : Prop :=
-  s.m ≤ cl.cnt ∧
-  ∀ a ∈ s.free, ∃ k < s.m, a = blockAt cl k
+  s.m ≤ cl.cnt ∧ ∀ a ∈ s.free, ∃ k < s.m, a = blockAt cl k
 
 /-- Traced invariant. `live` = blocks currently held by callers (the trace).
     Exact partition: every carved block is on the free list or live, never
@@ -89,8 +86,7 @@ def ClWF (cl : Class) (s : ClState) : Prop :=
 @[reducible]
 def ClTInv (cl : Class) (s : ClState) (live : List Addr) : Prop :=
   ClWF cl s ∧
-  List.Nodup (s.free ++ live) ∧
-  List.Perm (s.free ++ live) ((List.range s.m).map (blockAt cl))
+    List.Nodup (s.free ++ live) ∧ List.Perm (s.free ++ live) ((List.range s.m).map (blockAt cl))
 
 /-! ### Helpers -/
 
@@ -99,20 +95,18 @@ private theorem exists_split {α : Type} {a : α} {l : List α} (h : a ∈ l) :
   induction l with
   | nil => cases h
   | cons x xs ih =>
-      rcases List.eq_or_mem_of_mem_cons h with rfl | hx
-      · exact ⟨[], xs, rfl⟩
-      · obtain ⟨l₁, l₂, rfl⟩ := ih hx
-        exact ⟨x :: l₁, l₂, rfl⟩
+    rcases List.eq_or_mem_of_mem_cons h with rfl | hx
+    · exact ⟨[], xs, rfl⟩
+    · obtain ⟨l₁, l₂, rfl⟩ := ih hx
+      exact ⟨x :: l₁, l₂, rfl⟩
 
-theorem blockAt_inj {cl : Class} (hsz : 0 < cl.sz) :
-    Function.Injective (blockAt cl) := fun _ _ heq =>
-  Nat.eq_of_mul_eq_mul_right hsz (Nat.add_left_cancel heq)
+theorem blockAt_inj {cl : Class} (hsz : 0 < cl.sz) : Function.Injective (blockAt cl) :=
+  fun _ _ heq => Nat.eq_of_mul_eq_mul_right hsz (Nat.add_left_cancel heq)
 
-private theorem blockAt_strict {cl : Class} (_hsz : 0 < cl.sz) {k j : Nat}
-    (h : k < j) : blockAt cl k + cl.sz ≤ blockAt cl j := by
+private theorem blockAt_strict {cl : Class} (_hsz : 0 < cl.sz) {k j : Nat} (h : k < j) :
+    blockAt cl k + cl.sz ≤ blockAt cl j := by
   obtain ⟨d, rfl⟩ : ∃ d, j = k + d := ⟨j - k, by omega⟩
-  have h1 : cl.sz ≤ d * cl.sz :=
-    Nat.le_mul_of_pos_left cl.sz (by omega : 0 < d)
+  have h1 : cl.sz ≤ d * cl.sz := Nat.le_mul_of_pos_left cl.sz (by omega : 0 < d)
   show cl.base + k * cl.sz + cl.sz ≤ cl.base + (k + d) * cl.sz
   rw [Nat.add_mul, Nat.add_assoc]
   exact Nat.add_le_add_left (Nat.add_le_add_left h1 (k * cl.sz)) cl.base
@@ -121,28 +115,28 @@ private theorem blockAt_strict {cl : Class} (_hsz : 0 < cl.sz) {k j : Nat}
 theorem nin_of_nodup_suffix {l₁ : List Addr} {a : Addr} {l₂ : List Addr}
     (h : (l₁ ++ a :: l₂).Nodup) : a ∉ l₁ := by
   induction l₁ with
-  | nil => intro hx; cases hx
+  | nil =>
+    intro hx; cases hx
   | cons x xs ih =>
-      intro hx
-      have h' := List.pairwise_cons.mp h
-      rw [List.mem_cons] at hx
-      rcases hx with hxa | hxt
-      · exact (h'.1 a (List.mem_append.mpr (Or.inr (List.Mem.head _)))) hxa.symm
-      · exact ih h'.2 hxt
+    intro hx
+    have h' := List.pairwise_cons.mp h
+    rw [List.mem_cons] at hx
+    rcases hx with hxa | hxt
+    · exact (h'.1 a (List.mem_append.mpr (Or.inr (List.Mem.head _)))) hxa.symm
+    · exact ih h'.2 hxt
 
 /-- Nodup survives taking a suffix. -/
 theorem nodup_append_right {l m : List Addr} (h : (l ++ m).Nodup) : m.Nodup := by
   induction l with
   | nil => exact h
   | cons x xs ih =>
-      have h' := List.pairwise_cons.mp h
-      exact ih h'.2
+    have h' := List.pairwise_cons.mp h
+    exact ih h'.2
 
 /-- Every live block is a carved block: `x ∈ live` puts it at some
     `blockAt k` with `k < m`. -/
-theorem live_is_carved {cl : Class} {s live x}
-    (h : ClTInv cl s live) (_hsz : 0 < cl.sz) (hx : x ∈ live) :
-    ∃ k < s.m, x = blockAt cl k := by
+theorem live_is_carved {cl : Class} {s live x} (h : ClTInv cl s live) (_hsz : 0 < cl.sz)
+    (hx : x ∈ live) : ∃ k < s.m, x = blockAt cl k := by
   obtain ⟨_, _, hperm⟩ := h
   have hmem : x ∈ s.free ++ live := List.mem_append.mpr (Or.inr hx)
   rw [hperm.mem_iff] at hmem
@@ -155,26 +149,25 @@ theorem live_is_carved {cl : Class} {s live x}
 /-- **LIFO reuse** (determinism): `alloc` pops the class head. The C mirror
     must return exactly this address sequence. -/
 theorem alloc_lifo (cl : Class) (s : ClState) (a : Addr) (as : List Addr)
-    (hfree : s.free = a :: as) :
-    alloc cl s = some (a, { s with free := as }) := by
+    (hfree : s.free = a :: as) : alloc cl s = some (a, { s with free := as }) := by
   simp only [alloc, hfree]
 
 /-- `Nodup` is the abbreviation `Pairwise (· ≠ ·)`; simp sees through it in
     one direction only, so keep an explicit bridge. -/
-theorem nodup_pairwise {l : List Addr} : List.Nodup l → @List.Pairwise Addr (· ≠ ·) l := id
+theorem nodup_pairwise {l : List Addr} : List.Nodup l → @List.Pairwise Addr (· ≠ ·) l :=
+  id
 
 /-- **Preservation + freshness + bounds.** If `alloc` hands out `a`:
     the traced invariant holds with `a` now live; `a` was not live; and `a`
     is a block of this class inside capacity. -/
-theorem alloc_inv {cl : Class} (hsz : 0 < cl.sz) {s live a s'}
-    (h : ClTInv cl s live) (hr : alloc cl s = some (a, s')) :
+theorem alloc_inv {cl : Class} (hsz : 0 < cl.sz) {s live a s'} (h : ClTInv cl s live)
+    (hr : alloc cl s = some (a, s')) :
     ClTInv cl s' (a :: live) ∧ a ∉ live ∧ ∃ k < cl.cnt, a = blockAt cl k := by
   obtain ⟨⟨hcnt, hcars⟩, hnd, hperm⟩ := h
   -- classify the result, keeping `s.free = …` as a plain equation
   have hcase :
-      (∃ x xs, s.free = x :: xs ∧ a = x ∧ s' = { s with free := xs }) ∨
-      (s.free = [] ∧ s.m < cl.cnt ∧ a = carve cl s ∧
-        s' = { s with m := s.m + 1 }) := by
+    (∃ x xs, s.free = x :: xs ∧ a = x ∧ s' = { s with free := xs }) ∨
+      (s.free = [] ∧ s.m < cl.cnt ∧ a = carve cl s ∧ s' = { s with m := s.m + 1 }) := by
     have hsplit : s.free = [] ∨ ∃ x xs, s.free = x :: xs := by
       cases s.free with
       | nil => exact Or.inl rfl
@@ -202,9 +195,9 @@ theorem alloc_inv {cl : Class} (hsz : 0 < cl.sz) {s live a s'}
     rw [List.cons_append] at hnd hperm
     have p1 := List.perm_middle (a := a) (l₁ := xs) (l₂ := live)
     have hnd' := List.pairwise_cons.mp hnd
-    refine ⟨⟨⟨hcnt, ?_⟩, p1.symm.nodup hnd, p1.trans hperm⟩,
-      fun hxl => (hnd'.1 a (List.mem_append.mpr (Or.inr hxl))) rfl,
-      ?_⟩
+    refine
+      ⟨⟨⟨hcnt, ?_⟩, p1.symm.nodup hnd, p1.trans hperm⟩, fun hxl =>
+        (hnd'.1 a (List.mem_append.mpr (Or.inr hxl))) rfl, ?_⟩
     · intro y hy
       obtain ⟨k, hk, heq⟩ := hcars y (List.mem_cons_of_mem a hy)
       exact ⟨k, hk, heq⟩
@@ -217,58 +210,54 @@ theorem alloc_inv {cl : Class} (hsz : 0 < cl.sz) {s live a s'}
     rw [List.nil_append] at hnd hperm
     simp only [ClTInv, ClWF]
     rw [hfree, List.nil_append]
-    have pmap : ((List.range (s.m + 1)).map (blockAt cl)) =
+    have pmap :
+      ((List.range (s.m + 1)).map (blockAt cl)) =
         ((List.range s.m).map (blockAt cl)) ++ [carve cl s] := by
       rw [List.range_succ, List.map_append, List.map_singleton]
       simp only [carve, blockAt]
-    have step : List.Perm (carve cl s :: (List.range s.m).map (blockAt cl))
+    have step :
+      List.Perm (carve cl s :: (List.range s.m).map (blockAt cl))
         (((List.range s.m).map (blockAt cl)) ++ [carve cl s]) := by
       simpa only [List.append_nil] using
-        (List.perm_middle (a := carve cl s)
-          (l₁ := (List.range s.m).map (blockAt cl)) (l₂ := [])).symm
-    have psum : List.Perm (carve cl s :: live)
-        (((List.range s.m).map (blockAt cl)) ++ [carve cl s]) :=
+        (List.perm_middle (a := carve cl s) (l₁ := (List.range s.m).map (blockAt cl)) (l₂ :=
+            [])).symm
+    have psum :
+      List.Perm (carve cl s :: live) (((List.range s.m).map (blockAt cl)) ++ [carve cl s]) :=
       List.Perm.trans (List.Perm.cons _ hperm) step
     have hfresh : carve cl s ∉ live := by
       intro hxl
       rw [hperm.mem_iff, List.mem_map] at hxl
       obtain ⟨k, hk, heq⟩ := hxl
       have hk' : k < s.m := List.mem_range.mp hk
-      have : k = s.m :=
-        Nat.eq_of_mul_eq_mul_right hsz (Nat.add_left_cancel heq)
+      have : k = s.m := Nat.eq_of_mul_eq_mul_right hsz (Nat.add_left_cancel heq)
       omega
-    refine ⟨⟨⟨Nat.succ_le_of_lt hlt, fun y hy => by nomatch hy⟩,
-        List.pairwise_cons.mpr
-          ⟨fun z hz heq => hfresh (heq ▸ hz), nodup_pairwise hnd⟩,
-        (by rw [pmap]; simpa using psum)⟩,
-      hfresh,
-      ⟨s.m, hlt, rfl⟩⟩
+    refine
+      ⟨⟨⟨Nat.succ_le_of_lt hlt, fun y hy => by nomatch hy⟩,
+          List.pairwise_cons.mpr ⟨fun z hz heq => hfresh (heq ▸ hz), nodup_pairwise hnd⟩,
+          (by
+            rw [pmap]; simpa using psum)⟩,
+        hfresh, ⟨s.m, hlt, rfl⟩⟩
 
 /-- **Release preservation.** A conforming release (block currently live)
     restores the partition with `a` moved live → free. -/
-theorem release_inv {cl : Class} (_hsz : 0 < cl.sz) {s live a}
-    (h : ClTInv cl s live) (ha : a ∈ live) :
-    ClTInv cl (release cl s a) (live.erase a) := by
+theorem release_inv {cl : Class} (_hsz : 0 < cl.sz) {s live a} (h : ClTInv cl s live)
+    (ha : a ∈ live) : ClTInv cl (release cl s a) (live.erase a) := by
   obtain ⟨⟨hcnt, hcars⟩, hnd, hperm⟩ := h
   obtain ⟨l₁, l₂, rfl⟩ := exists_split ha
   -- `a ∉ l₁`: it is the head of the nodup suffix `l₁ ++ a :: l₂`
-  have hnl1 : a ∉ l₁ :=
-    nin_of_nodup_suffix (nodup_append_right (m := l₁ ++ a :: l₂) hnd)
+  have hnl1 : a ∉ l₁ := nin_of_nodup_suffix (nodup_append_right (m := l₁ ++ a :: l₂) hnd)
   have her : (l₁ ++ a :: l₂).erase a = l₁ ++ l₂ := by
     rw [List.erase_append]; simp [hnl1]
   rw [her]
   -- association-normalized hypotheses for the transport below
   have hnd2 : ((s.free ++ l₁) ++ a :: l₂).Nodup := by
     rw [List.append_assoc]; exact hnd
-  have hperm2 : ((s.free ++ l₁) ++ a :: l₂).Perm
-      ((List.range s.m).map (blockAt cl)) := by
+  have hperm2 : ((s.free ++ l₁) ++ a :: l₂).Perm ((List.range s.m).map (blockAt cl)) := by
     rw [List.append_assoc]; exact hperm
   -- permutation moving `a` from behind the free list to the front
-  have assocP : List.Perm (a :: ((s.free ++ l₁) ++ l₂))
-      (a :: (s.free ++ (l₁ ++ l₂))) := by
+  have assocP : List.Perm (a :: ((s.free ++ l₁) ++ l₂)) (a :: (s.free ++ (l₁ ++ l₂))) := by
     rw [List.append_assoc]
-  have p : List.Perm (a :: (s.free ++ (l₁ ++ l₂)))
-      ((s.free ++ l₁) ++ a :: l₂) :=
+  have p : List.Perm (a :: (s.free ++ (l₁ ++ l₂))) ((s.free ++ l₁) ++ a :: l₂) :=
     assocP.symm.trans ((List.perm_middle (l₁ := s.free ++ l₁) (l₂ := l₂)).symm)
   refine ⟨⟨hcnt, ?_⟩, p.symm.nodup hnd2, p.trans hperm2⟩
   · intro y hy
@@ -276,8 +265,7 @@ theorem release_inv {cl : Class} (_hsz : 0 < cl.sz) {s live a}
     rw [List.mem_cons] at hy2
     rcases hy2 with hya | hy2
     · -- `y = a`: transport membership through the partition perm
-      have hmem : a ∈ s.free ++ (l₁ ++ a :: l₂) :=
-        List.mem_append.mpr (Or.inr ha)
+      have hmem : a ∈ s.free ++ (l₁ ++ a :: l₂) := List.mem_append.mpr (Or.inr ha)
       rw [hperm.mem_iff, List.mem_map] at hmem
       obtain ⟨k, hk, heq⟩ := hmem
       exact ⟨k, List.mem_range.mp hk, hya.trans heq.symm⟩
@@ -285,31 +273,30 @@ theorem release_inv {cl : Class} (_hsz : 0 < cl.sz) {s live a}
 
 /-- **Totality** (the sized-types payoff): with live blocks strictly below
     capacity, `alloc` never fails. -/
-theorem totality {cl : Class} (_hsz : 0 < cl.sz) {s live}
-    (h : ClTInv cl s live) (hcnt : live.length < cl.cnt) :
-    (alloc cl s).isSome = true := by
+theorem totality {cl : Class} (_hsz : 0 < cl.sz) {s live} (h : ClTInv cl s live)
+    (hcnt : live.length < cl.cnt) : (alloc cl s).isSome = true := by
   obtain ⟨_, _, hperm⟩ := h
   have hlen : s.free.length + live.length = s.m := by
     have := List.Perm.length_eq hperm
     simpa using this
   cases hfree : s.free with
   | cons x xs =>
-      -- the pop branch never consults capacity: `isSome` computes
-      simp only [alloc, hfree]
-      rfl
+    -- the pop branch never consults capacity: `isSome` computes
+    simp only [alloc, hfree]
+    rfl
   | nil =>
-      rw [hfree] at hlen
-      simp only [List.length_nil] at hlen
-      simp only [alloc, hfree]
-      rw [ite_eq_left (by omega : s.m < cl.cnt)]
-      rfl
+    rw [hfree] at hlen
+    simp only [List.length_nil] at hlen
+    simp only [alloc, hfree]
+    rw [ite_eq_left (by omega : s.m < cl.cnt)]
+    rfl
 
 /-! ## The pool: adjacent class regions ("tiling") -/
 
 /-- Lay out `(size, count)` pairs into adjacent class regions starting at
     `base`. The C runtime mirrors this table as const arrays. -/
 def layout : List (Nat × Nat) → Addr → List Class
-  | [],             _ => []
+  | [], _ => []
   | (sz, cnt) :: r, b => { base := b, sz, cnt } :: layout r (b + sz * cnt)
 
 /-- Pool capacity: total bytes across all classes. -/
@@ -317,33 +304,35 @@ def capOf (spec : List (Nat × Nat)) : Nat :=
   (spec.map (fun (sz, cnt) => sz * cnt)).sum
 
 /-- Every laid-out class lies inside `[b, b + capOf spec)`. -/
-theorem in_region : ∀ (spec : List (Nat × Nat)) (b : Addr),
-    ∀ cl ∈ layout spec b,
-      b ≤ cl.base ∧ cl.base + cl.sz * cl.cnt ≤ b + capOf spec := by
+theorem in_region :
+    ∀ (spec : List (Nat × Nat)) (b : Addr),
+      ∀ cl ∈ layout spec b, b ≤ cl.base ∧ cl.base + cl.sz * cl.cnt ≤ b + capOf spec := by
   intro spec
   induction spec with
   | nil =>
-      intro b cl hcl
-      simp only [layout] at hcl
-      cases hcl
+    intro b cl hcl
+    simp only [layout] at hcl
+    cases hcl
   | cons hd tl ih =>
-      obtain ⟨sz, cnt⟩ := hd
-      intro b cl hcl
-      simp only [layout] at hcl
-      rcases (List.mem_cons (a := cl) (b := ({ base := b, sz, cnt } : Class))
-        (l := layout tl (b + sz * cnt))).mp hcl with rfl | hcl
-      · simp only [capOf, List.map_cons, List.sum_cons]
-        exact ⟨Nat.le_refl _, Nat.add_le_add_left (Nat.le_add_right (sz * cnt) (capOf tl)) b⟩
-      · obtain ⟨h1, h2⟩ := ih (b + sz * cnt) cl hcl
-        simp only [capOf, List.map_cons, List.sum_cons]
-        rw [← Nat.add_assoc]
-        exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2⟩
+    obtain ⟨sz, cnt⟩ := hd
+    intro b cl hcl
+    simp only [layout] at hcl
+    rcases
+      (List.mem_cons (a := cl) (b := ({ base := b, sz, cnt } : Class)) (l :=
+            layout tl (b + sz * cnt))).mp
+        hcl with
+      rfl | hcl
+    · simp only [capOf, List.map_cons, List.sum_cons]
+      exact ⟨Nat.le_refl _, Nat.add_le_add_left (Nat.le_add_right (sz * cnt) (capOf tl)) b⟩
+    · obtain ⟨h1, h2⟩ := ih (b + sz * cnt) cl hcl
+      simp only [capOf, List.map_cons, List.sum_cons]
+      rw [← Nat.add_assoc]
+      exact ⟨Nat.le_trans (Nat.le_add_right _ _) h1, h2⟩
 
 /-- **No overlap, same class.** Distinct live blocks of one class cannot
     intersect: they are distinct grid blocks `base + k*sz`. -/
-theorem live_disjoint_same {cl : Class} (hsz : 0 < cl.sz) {s live x y}
-    (h : ClTInv cl s live) (hx : x ∈ live) (hy : y ∈ live) (hne : x ≠ y) :
-    x + cl.sz ≤ y ∨ y + cl.sz ≤ x := by
+theorem live_disjoint_same {cl : Class} (hsz : 0 < cl.sz) {s live x y} (h : ClTInv cl s live)
+    (hx : x ∈ live) (hy : y ∈ live) (hne : x ≠ y) : x + cl.sz ≤ y ∨ y + cl.sz ≤ x := by
   obtain ⟨i, hi, hx'⟩ := live_is_carved h hsz hx
   obtain ⟨j, hj, hy'⟩ := live_is_carved h hsz hy
   subst hx'; subst hy'
@@ -360,57 +349,71 @@ theorem live_disjoint_same {cl : Class} (hsz : 0 < cl.sz) {s live x y}
   are 8 B. Counts carry headroom over the program's peak live sets. -/
 
 /-- Device size-class layout: four 8-byte blocks, sixteen 16-byte blocks. -/
-def demoSpec : List (Nat × Nat) := [(8, 4), (16, 16)]
+def demoSpec : List (Nat × Nat) :=
+  [(8, 4), (16, 16)]
 
 /-- Class regions: `[0,32)` and `[32,288)`; capacity 288 bytes. -/
-def demoClasses : List Class := layout demoSpec 0
+def demoClasses : List Class :=
+  layout demoSpec 0
 
 /-- The whole pool's traced state: one class state + live list each. -/
 structure DemoState where
-  s8  : ClState
-  l8  : List Addr
+  s8 : ClState
+  l8 : List Addr
   s16 : ClState
   l16 : List Addr
 
 /-- Junk default, never reached (indices 0,1 exist). -/
-def demoJunk : Class := { base := 0, sz := 8, cnt := 0 }
+def demoJunk : Class :=
+  { base := 0, sz := 8, cnt := 0 }
 
-def demoC (i : Nat) : Class := demoClasses.getD i demoJunk
+def demoC (i : Nat) : Class :=
+  demoClasses.getD i demoJunk
 
 /-- Each class satisfies its traced invariant. -/
 @[reducible]
 def DemoWF (t : DemoState) : Prop :=
   ClTInv (demoC 0) t.s8 t.l8 ∧ ClTInv (demoC 1) t.s16 t.l16
 
-theorem demoC0 : demoC 0 = { base := 0, sz := 8, cnt := 4 } := rfl
-theorem demoC1 : demoC 1 = { base := 32, sz := 16, cnt := 16 } := rfl
-theorem demoCap : capOf demoSpec = 288 := rfl
+theorem demoC0 : demoC 0 = { base := 0, sz := 8, cnt := 4 } :=
+  rfl
+
+theorem demoC1 : demoC 1 = { base := 32, sz := 16, cnt := 16 } :=
+  rfl
+
+theorem demoCap : capOf demoSpec = 288 :=
+  rfl
 
 /-- A live 8-byte block ends inside its region `[0, 32]`. -/
 private theorem blk8 {m i : Nat} (hi : i < m) (hm : m ≤ 4) : i * 8 + 8 ≤ 32 := by
   rw [show i * 8 + 8 = (i + 1) * 8 from
-    ((Nat.add_mul i 1 8).trans (congrArg (fun x => i * 8 + x) (show (1 : Nat) * 8 = 8 from rfl))).symm]
-  exact Nat.le_trans (Nat.mul_le_mul_right 8 (by omega : i + 1 ≤ m))
-    (Nat.le_trans (Nat.mul_le_mul_right 8 hm) (by omega))
+      ((Nat.add_mul i 1 8).trans
+          (congrArg (fun x => i * 8 + x) (show (1 : Nat) * 8 = 8 from rfl))).symm]
+  exact
+    Nat.le_trans (Nat.mul_le_mul_right 8 (by omega : i + 1 ≤ m))
+      (Nat.le_trans (Nat.mul_le_mul_right 8 hm) (by omega))
 
 /-- A live 16-byte block ends inside its region `[32, 288]`. -/
 private theorem blk16 {m j : Nat} (hj : j < m) (hm : m ≤ 16) : j * 16 + 16 ≤ 256 := by
   rw [show j * 16 + 16 = (j + 1) * 16 from
-    ((Nat.add_mul j 1 16).trans (congrArg (fun x => j * 16 + x) (show (1 : Nat) * 16 = 16 from rfl))).symm]
-  exact Nat.le_trans (Nat.mul_le_mul_right 16 (by omega : j + 1 ≤ m))
-    (Nat.le_trans (Nat.mul_le_mul_right 16 hm) (by omega))
+      ((Nat.add_mul j 1 16).trans
+          (congrArg (fun x => j * 16 + x) (show (1 : Nat) * 16 = 16 from rfl))).symm]
+  exact
+    Nat.le_trans (Nat.mul_le_mul_right 16 (by omega : j + 1 ≤ m))
+      (Nat.le_trans (Nat.mul_le_mul_right 16 hm) (by omega))
 
 /-- **No overlap** (tiling + grid, for this device): a live 8-byte block and
     a live 16-byte block are separated (regions are adjacent), and both sit
     fully inside the pool. -/
-theorem demo_disjoint (t : DemoState) (h : DemoWF t)
-    {x y : Addr} (hx : x ∈ t.l8) (hy : y ∈ t.l16) :
+theorem demo_disjoint (t : DemoState) (h : DemoWF t) {x y : Addr} (hx : x ∈ t.l8) (hy : y ∈ t.l16) :
     x + 8 ≤ y ∧ y + 16 ≤ capOf demoSpec := by
   obtain ⟨h0, h1⟩ := h
   rw [demoC0] at h0
   rw [demoC1] at h1
-  have hc0 : t.s8.m ≤ 4 := by simp only [ClTInv] at h0; exact h0.1.1
-  have hc1 : t.s16.m ≤ 16 := by simp only [ClTInv] at h1; exact h1.1.1
+  have hc0 : t.s8.m ≤ 4 := by
+    simp only [ClTInv] at h0; exact h0.1.1
+  have hc1 : t.s16.m ≤ 16 := by
+    simp only [ClTInv] at h1; exact h1.1.1
   obtain ⟨i, hi, hxe⟩ := live_is_carved h0 (by decide) hx
   obtain ⟨j, hj, hye⟩ := live_is_carved h1 (by decide) hy
   -- restate at the concrete grids (`hxe`/`hye` already see the concrete class)
@@ -439,21 +442,24 @@ theorem demo_disjoint (t : DemoState) (h : DemoWF t)
   reallocate twice: the reused addresses must be `48, 32` -- reverse of
   free order. This is exactly what the C will be required to do. -/
 
-def traceDemo : List Addr := Id.run do
-  let cl : Class := { base := 32, sz := 16, cnt := 16 }
-  let s0 : ClState := { m := 0, free := [] }
-  let some (a1, s1) := alloc cl s0 | unreachable!
-  let some (a2, s2) := alloc cl s1 | unreachable!
-  let s3 := release cl s2 a1
-  let s4 := release cl s3 a2
-  let some (b1, s5) := alloc cl s4 | unreachable!
-  let some (b2, _) := alloc cl s5 | unreachable!
-  [a1, a2, b1, b2]
+def traceDemo : List Addr :=
+  Id.run do
+    let cl : Class := { base := 32, sz := 16, cnt := 16 }
+    let s0 : ClState := { m := 0, free := [] }
+    let some (a1, s1) := alloc cl s0 | unreachable!
+    let some (a2, s2) := alloc cl s1 | unreachable!
+    let s3 := release cl s2 a1
+    let s4 := release cl s3 a2
+    let some (b1, s5) := alloc cl s4 | unreachable!
+    let some (b2, _) := alloc cl s5 | unreachable!
+    [a1, a2, b1, b2]
 
 #eval traceDemo -- expect [32, 48, 48, 32]
 
 example : traceDemo = [32, 48, 48, 32] := by native_decide
+
 example : capOf demoSpec = 288 := by native_decide
+
 example : (layout demoSpec 0).length = 2 := by native_decide
 
 end LeanBareMetal.Rt
