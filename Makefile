@@ -150,14 +150,28 @@ IRQ_OBJS  := $(addprefix $(BUILD)/, lean_rt.o lean_shims.o lean_irq.o \
               irq_main.o startup.o Device_gen.o Irq_gen.o)
 
 .PHONY: lean lean-gen lean-run lean-test lean-debug lean-gdb \
-        lean-irq lean-irq-run lean-irq-test
+        lean-irq lean-irq-run lean-irq-test lean-irq-debug lean-irq-gdb \
+        fmt fmt-check
+
+# Formatting/linting via the lean-fmt lake dependency (same engine the
+# VS Code formatting uses through .vscode/lsp-proxy.json; --check exits
+# nonzero on drift, so it doubles as a CI gate).
+fmt:
+	$(LAKE) exe lean-fmt format
+
+fmt-check:
+	$(LAKE) exe lean-fmt format --check
 
 lean-gen:
 	$(LAKE) build LeanBareMetalDevice LeanBareMetalIrq
 
+# Size reporting lives on these phony entry points (not in the link
+# recipes) so every ELF-generating operation prints it, rebuild or not.
 lean: lean-gen $(LEAN_ELF)
+	$(SIZE) $(LEAN_ELF)
 
 lean-irq: lean-gen $(IRQ_ELF)
+	$(SIZE) $(IRQ_ELF)
 
 # Generated-C objects: Device_gen.o <- Device.c, Irq_gen.o <- Irq.c
 $(BUILD)/%_gen.o: .lake/build/ir/LeanBareMetal/%.c | $(BUILD)
@@ -169,11 +183,9 @@ $(BUILD)/%.o: device/%.c | $(BUILD)
 
 $(LEAN_ELF): $(LEAN_OBJS) $(LDSCRIPT) | $(BUILD)
 	$(CC) $(LEAN_OBJS) $(LEANLDFLAGS) -o $@
-	$(SIZE) $@
 
 $(IRQ_ELF): $(IRQ_OBJS) $(LDSCRIPT) | $(BUILD)
 	$(CC) $(IRQ_OBJS) $(IRQ_LDFLAGS) -o $@
-	$(SIZE) $@
 
 lean-run: lean
 	$(QEMU) -machine $(MACHINE) -nographic -semihosting -kernel $(LEAN_ELF)
@@ -181,25 +193,31 @@ lean-run: lean
 
 # Terminal 1: `make lean-debug`  (QEMU frozen at reset with the LEAN image)
 # Terminal 2: `make lean-gdb`    (same self-healing attach as `gdb`)
+# The debug plumbing targets whichever image DEBUG_ELF names; the irq
+# wrappers below re-enter it with the IRQ image.
+DEBUG_ELF ?= $(LEAN_ELF)
+IMGNAME   := $(notdir $(basename $(DEBUG_ELF)))
+
 lean-debug: lean
-	$(QEMU) -machine $(MACHINE) -nographic -semihosting -kernel $(LEAN_ELF) -S -s
+	$(QEMU) -machine $(MACHINE) -nographic -semihosting -kernel $(DEBUG_ELF) -S -s
 	# paused on :$(GDBPORT) -- run `make lean-gdb` in another terminal
 
 lean-gdb: lean
-	@pidfile=build/qemu-lean-gdb.pid; \
-	echo ">> QEMU console (Lean demo) streams to build/qemu-lean-console.log -- watch with: tail -f build/qemu-lean-console.log"; \
+	@pidfile=build/qemu-gdb-$(IMGNAME).pid; \
+	logfile=build/qemu-gdb-$(IMGNAME)-console.log; \
+	echo ">> QEMU console ($(IMGNAME)) streams to $$logfile -- watch with: tail -f $$logfile"; \
 	waited=0; \
 	while ! ss -ltn "( sport = :$(GDBPORT) )" | grep -q LISTEN; do \
 		if [ $$waited -eq 0 ] && [ ! -f $$pidfile ]; then \
-			echo ">> no gdbstub on :$(GDBPORT) -- starting QEMU (LEAN image, paused)"; \
-			$(QEMU) -machine $(MACHINE) -nographic -semihosting -kernel $(LEAN_ELF) -S -s > build/qemu-lean-console.log 2>&1 & echo $$! > $$pidfile; \
+			echo ">> no gdbstub on :$(GDBPORT) -- starting QEMU ($(IMGNAME), paused)"; \
+			$(QEMU) -machine $(MACHINE) -nographic -semihosting -kernel $(DEBUG_ELF) -S -s > $$logfile 2>&1 & echo $$! > $$pidfile; \
 		fi; \
 		waited=$$((waited+1)); \
 		if [ $$waited -gt 40 ]; then echo ">> FATAL: gdbstub never came up on :$(GDBPORT)"; \
 			[ -f $$pidfile ] && kill $$(cat $$pidfile) 2>/dev/null && rm -f $$pidfile; exit 1; fi; \
 		sleep 0.25; \
 	done; \
-	$(GDB) $(LEAN_ELF) -x gdb/gdbinit; rc=$$?; \
+	$(GDB) $(DEBUG_ELF) -x gdb/gdbinit; rc=$$?; \
 	if [ -f $$pidfile ]; then \
 		kill $$(cat $$pidfile) 2>/dev/null; rm -f $$pidfile; \
 		echo ">> closed the background QEMU it started"; \
@@ -208,6 +226,7 @@ lean-gdb: lean
 
 lean-test:
 	@$(MAKE) --no-print-directory BUILD=$(TESTBUILD) EXTRACFLAGS="$(TESTDEFS)" lean >/dev/null
+	$(SIZE) $(TESTBUILD)/firmware-lean.elf
 	@out=$$($(QEMU) -machine $(MACHINE) -nographic -semihosting \
 	         -kernel $(TESTBUILD)/firmware-lean.elf 2>&1); rc=$$?; \
 	echo "$$out" | tr -d '\r'; \
@@ -233,6 +252,7 @@ lean-irq-run: lean-irq
 
 lean-irq-test:
 	@$(MAKE) --no-print-directory BUILD=$(TESTBUILD) EXTRACFLAGS="$(TESTDEFS)" lean-irq >/dev/null
+	$(SIZE) $(TESTBUILD)/firmware-irq.elf
 	@out=$$($(QEMU) -machine $(MACHINE) -nographic -semihosting \
 	         -kernel $(TESTBUILD)/firmware-irq.elf 2>&1); rc=$$?; \
 	echo "$$out" | tr -d '\r'; \
@@ -243,3 +263,10 @@ lean-irq-test:
 	else \
 		echo "LEAN-IRQ TEST FAIL (exit $$rc)"; exit 1; \
 	fi
+
+# Same debugger workflow as lean-debug/lean-gdb, with the IRQ image loaded.
+lean-irq-debug: lean-irq
+	@$(MAKE) --no-print-directory DEBUG_ELF=$(IRQ_ELF) lean-debug
+
+lean-irq-gdb: lean-irq
+	@$(MAKE) --no-print-directory DEBUG_ELF=$(IRQ_ELF) lean-gdb

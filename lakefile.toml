@@ -2,6 +2,15 @@ name = "lean_bare_metal"
 version = "0.1.0"
 defaultTargets = ["lean_bare_metal"]
 
+# Formatter/linter, run alongside the Lean language server (it adds
+# textDocument/formatting, which Lean's own server lacks). Closest release
+# tag to our pinned toolchain v4.34.1; lake builds it from source against
+# it. Nothing imports it, so it never rebuilds our modules.
+[[require]]
+name = "lean-fmt"
+git = "https://github.com/jcreinhold/lean-fmt"
+rev = "v4.34.0-rc2"
+
 [[lean_lib]]
 name = "LeanBareMetal"
 

@@ -60,3 +60,17 @@ rebuild the Lean firmware (lake -> C -> arm-gcc) and swap it into the
 running QEMU. When it finishes it prints 42 and parks in a WFI loop;
 QEMU stays alive for the next reload/load/swap.
 end
+define loadirq
+  shell make -s lean-irq >/dev/null
+  file build/firmware-irq.elf
+  load
+  monitor system_reset
+  break main
+end
+document loadirq
+rebuild the NVIC interrupt demo and swap it into the running QEMU.
+Useful breakpoints: lean_irq_pend (about to pend), lean_irq13_isr (C
+trampoline, handler mode), lean_irq_handler (the Lean handler),
+lean_world_swap (world cell: 4 hits -- main out, ISR steal, ISR give,
+main resume). Program output appears on QEMU's console, not here.
+end

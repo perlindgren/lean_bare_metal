@@ -8,3 +8,4 @@ build/
 .vscode/
 
 # toolchain binaries are external; no local downloads expected
+.lean-fmt-cache/
