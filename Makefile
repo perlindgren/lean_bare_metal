@@ -147,7 +147,7 @@ LEAN_OBJS := $(addprefix $(BUILD)/, lean_rt.o lean_shims.o device_main.o \
 # firmware-irq: the NVIC demo. Device_gen.o because Irq imports the Device
 # module (its generated initializer chains to Device's).
 IRQ_OBJS  := $(addprefix $(BUILD)/, lean_rt.o lean_shims.o lean_irq.o \
-              irq_main.o startup.o Device_gen.o Irq_gen.o)
+              irq_main.o startup.o Device_gen.o Eff_gen.o Irq_gen.o)
 
 .PHONY: lean lean-gen lean-run lean-test lean-debug lean-gdb \
         lean-irq lean-irq-run lean-irq-test lean-irq-debug lean-irq-gdb \
