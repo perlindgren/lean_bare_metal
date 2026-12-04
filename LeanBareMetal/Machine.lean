@@ -16,11 +16,13 @@ inductive Instr where
 
 structure State where
   regs : Fin 8 → Int
-  pc   : Nat
+  pc : Nat
 
-def State.fresh : State := ⟨fun _ => 0, 0⟩
+def State.fresh : State :=
+  ⟨fun _ => 0, 0⟩
 
-def State.getReg (s : State) (r : Fin 8) : Int := s.regs r
+def State.getReg (s : State) (r : Fin 8) : Int :=
+  s.regs r
 
 def State.setReg (s : State) (r : Fin 8) (v : Int) : State :=
   { s with regs := fun i => if i = r then v else s.regs i }
@@ -35,9 +37,8 @@ def step (prog : Array Instr) (s : State) : Option State :=
       let s' := s.setReg r (s.getReg r + v)
       some { s' with pc := s.pc + 1 }
   | some (.jnz r d) =>
-      if s.getReg r == 0 then
-        some { s with pc := s.pc + 1 }
-      else
+    if s.getReg r == 0 then some { s with pc := s.pc + 1 }
+    else
         let next := (s.pc : Int) + 1 + d
         if 0 ≤ next then some { s with pc := next.toNat } else none
   | some .halt => none
@@ -47,24 +48,28 @@ def step (prog : Array Instr) (s : State) : Option State :=
 def run (prog : Array Instr) : Nat → State → State
   | 0, s => s
   | fuel + 1, s =>
-      match step prog s with
-      | some s' => run prog fuel s'
-      | none => s
+    match step prog s with
+    | some s' => run prog fuel s'
+    | none => s
 
-def r1 : Fin 8 := ⟨1, by omega⟩
-def r2 : Fin 8 := ⟨2, by omega⟩
-def r3 : Fin 8 := ⟨3, by omega⟩
+def r1 : Fin 8 :=
+  ⟨1, by omega⟩
+
+def r2 : Fin 8 :=
+  ⟨2, by omega⟩
+
+def r3 : Fin 8 :=
+  ⟨3, by omega⟩
 
 /-- 7 * 6 by repeated addition. -/
 def mulProg : Array Instr :=
-  #[ .mov r1 6      -- counter
-    , .mov r2 7      -- multiplicand
-    , .mov r3 0      -- accumulator
-    , .add r3 7      -- loop: acc += 7
-    , .add r1 (-1)   --       counter -= 1
-    , .jnz r1 (-3)   --       if counter /= 0 goto loop (rel. to next insn)
-    , .halt
-    ]
+  #[.mov r1 6 -- counter
+    , .mov r2 7 -- multiplicand
+    , .mov r3 0 -- accumulator
+    , .add r3 7 -- loop: acc += 7
+    , .add r1 (-1) --       counter -= 1
+    , .jnz r1 (-3) --       if counter /= 0 goto loop (rel. to next insn)
+    , .halt]
 
 example : (run mulProg 1000 State.fresh).getReg r3 == 42 := by native_decide
 
