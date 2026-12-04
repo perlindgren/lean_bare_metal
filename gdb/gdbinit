@@ -74,3 +74,18 @@ trampoline, handler mode), lean_irq_handler (the Lean handler),
 lean_world_swap (world cell: 4 hits -- main out, ISR steal, ISR give,
 main resume). Program output appears on QEMU's console, not here.
 end
+define loadrtic
+  shell make -s lean-rtic >/dev/null
+  file build/firmware-rtic.elf
+  load
+  monitor system_reset
+  break main
+end
+document loadrtic
+rebuild the RTIC demo (init/tasks/idle over the shared COUNT resource)
+and swap it into the running QEMU. Useful breakpoints: lean_irq13_isr /
+lean_irq14_isr (task trampolines), lean_rtic_basepri (lock protocol),
+lean_rtic_task1/task2 (the Lean task bodies, handler mode). Witnesses:
+g_t1_hits, g_t2_hits, g_res_count, g_world_cell (raw x/1wx -- symbolic
+reads misfire on this multi-arch gdb).
+end

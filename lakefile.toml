@@ -27,6 +27,12 @@ name = "LeanBareMetalIrq"
 roots = ["LeanBareMetal.Irq"]
 precompile = false
 
+# RTIC-style scheduler demo (tasks/resources over the Eff + Device subset).
+[[lean_lib]]
+name = "LeanBareMetalRtic"
+roots = ["LeanBareMetal.Rtic"]
+precompile = false
+
 [[lean_exe]]
 name = "lean_bare_metal"
 root = "Main"

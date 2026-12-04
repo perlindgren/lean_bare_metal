@@ -134,6 +134,7 @@ LEAN_GEN := .lake/build/ir/LeanBareMetal/Device.c
 IRQ_GEN  := .lake/build/ir/LeanBareMetal/Irq.c
 LEAN_ELF := $(BUILD)/firmware-lean.elf
 IRQ_ELF  := $(BUILD)/firmware-irq.elf
+RTIC_ELF := $(BUILD)/firmware-rtic.elf
 
 LEANCFLAGS := -mcpu=cortex-m3 -mthumb -Os -g3 -Wall -Wextra \
               -Isrc -I$(LEANTC)/include \
@@ -141,6 +142,7 @@ LEANCFLAGS := -mcpu=cortex-m3 -mthumb -Os -g3 -Wall -Wextra \
 LEANLDFLAGS := -mcpu=cortex-m3 -mthumb -T $(LDSCRIPT) -nostdlib -nostartfiles \
                -Wl,--gc-sections -Wl,-Map=$(LEAN_ELF).map -Wl,--build-id=none
 IRQ_LDFLAGS := $(patsubst %$(LEAN_ELF).map,%$(IRQ_ELF).map,$(LEANLDFLAGS))
+RTIC_LDFLAGS := $(patsubst %$(LEAN_ELF).map,%$(RTIC_ELF).map,$(LEANLDFLAGS))
 
 LEAN_OBJS := $(addprefix $(BUILD)/, lean_rt.o lean_shims.o device_main.o \
               startup.o Device_gen.o)
@@ -148,9 +150,14 @@ LEAN_OBJS := $(addprefix $(BUILD)/, lean_rt.o lean_shims.o device_main.o \
 # module (its generated initializer chains to Device's).
 IRQ_OBJS  := $(addprefix $(BUILD)/, lean_rt.o lean_shims.o lean_irq.o \
               irq_main.o startup.o Device_gen.o Eff_gen.o Irq_gen.o)
+# RTIC demo: its own scheduler glue REPLACES lean_irq.o (same vector-slot
+# names would collide); rtic_main.c is the RTIC runtime's main.
+RTIC_OBJS := $(addprefix $(BUILD)/, lean_rt.o lean_shims.o lean_rtic.o \
+              rtic_main.o startup.o Device_gen.o Eff_gen.o Rtic_gen.o)
 
 .PHONY: lean lean-gen lean-run lean-test lean-debug lean-gdb \
         lean-irq lean-irq-run lean-irq-test lean-irq-debug lean-irq-gdb \
+        lean-rtic lean-rtic-run lean-rtic-test lean-rtic-debug lean-rtic-gdb \
         fmt fmt-check
 
 # Formatting/linting via the lean-fmt lake dependency (same engine the
@@ -163,7 +170,7 @@ fmt-check:
 	$(LAKE) exe lean-fmt format --check
 
 lean-gen:
-	$(LAKE) build LeanBareMetalDevice LeanBareMetalIrq
+	$(LAKE) build LeanBareMetalDevice LeanBareMetalIrq LeanBareMetalRtic
 
 # Size reporting lives on these phony entry points (not in the link
 # recipes) so every ELF-generating operation prints it, rebuild or not.
@@ -172,6 +179,9 @@ lean: lean-gen $(LEAN_ELF)
 
 lean-irq: lean-gen $(IRQ_ELF)
 	$(SIZE) $(IRQ_ELF)
+
+lean-rtic: lean-gen $(RTIC_ELF)
+	$(SIZE) $(RTIC_ELF)
 
 # Generated-C objects: Device_gen.o <- Device.c, Irq_gen.o <- Irq.c
 $(BUILD)/%_gen.o: .lake/build/ir/LeanBareMetal/%.c | $(BUILD)
@@ -186,6 +196,9 @@ $(LEAN_ELF): $(LEAN_OBJS) $(LDSCRIPT) | $(BUILD)
 
 $(IRQ_ELF): $(IRQ_OBJS) $(LDSCRIPT) | $(BUILD)
 	$(CC) $(IRQ_OBJS) $(IRQ_LDFLAGS) -o $@
+
+$(RTIC_ELF): $(RTIC_OBJS) $(LDSCRIPT) | $(BUILD)
+	$(CC) $(RTIC_OBJS) $(RTIC_LDFLAGS) -o $@
 
 lean-run: lean
 	$(QEMU) -machine $(MACHINE) -nographic -semihosting -kernel $(LEAN_ELF)
@@ -270,3 +283,39 @@ lean-irq-debug: lean-irq
 
 lean-irq-gdb: lean-irq
 	@$(MAKE) --no-print-directory DEBUG_ELF=$(IRQ_ELF) lean-gdb
+
+# ---------------------------------------------------------------------------
+# RTIC demo: init fills the resource pool and arms two hardware tasks
+# (IRQ13 level 2, IRQ14 level 1); main fires task1, whose locked COUNT
+# increment is followed by a pend of IRQ14 -- task2 PREEMPTS task1 inside
+# it, prints the COUNT (1), returns, task1 finishes, and idle (thread
+# mode) takes the live world and prints the final COUNT under the same
+# ceiling. All ordering is the NVIC priority ladder + BASEPRI locks.
+# ---------------------------------------------------------------------------
+
+lean-rtic-run: lean-rtic
+	$(QEMU) -machine $(MACHINE) -nographic -semihosting -kernel $(RTIC_ELF)
+	# parked after "idle count 1" -> leave console with Ctrl-A then x
+
+lean-rtic-test:
+	@$(MAKE) --no-print-directory BUILD=$(TESTBUILD) EXTRACFLAGS="$(TESTDEFS)" lean-rtic >/dev/null
+	$(SIZE) $(TESTBUILD)/firmware-rtic.elf
+	@out=$$($(QEMU) -machine $(MACHINE) -nographic -semihosting \
+	         -kernel $(TESTBUILD)/firmware-rtic.elf 2>&1); rc=$$?; \
+	echo "$$out" | tr -d '\r'; \
+	flat=$$(echo "$$out" | tr -d '\r' | tr '\n' '|'); \
+	if [ $$rc -eq 0 ] && echo "$$flat" | grep -q \
+	   'init|t1 pre|t2 1|t1 post|idle count 1|'; then \
+		echo "LEAN-RTIC TEST PASS"; \
+	else \
+		echo "LEAN-RTIC TEST FAIL (exit $$rc)"; exit 1; \
+	fi
+
+# Same debugger workflow, RTIC image: breakpoints worth setting are
+# lean_irq13_isr / lean_irq14_isr (task trampolines), lean_rtic_basepri
+# (the lock protocol), lean_rtic_task1 (Lean task body, handler mode).
+lean-rtic-debug: lean-rtic
+	@$(MAKE) --no-print-directory DEBUG_ELF=$(RTIC_ELF) lean-debug
+
+lean-rtic-gdb: lean-rtic
+	@$(MAKE) --no-print-directory DEBUG_ELF=$(RTIC_ELF) lean-gdb

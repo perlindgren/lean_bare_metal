@@ -29,6 +29,13 @@ __attribute__((weak)) void lean_irq13_isr(void)
     Default_Handler();
 }
 
+/* Vector slot for IRQ14, same weak-default pattern: only the RTIC demo
+ * (device/lean_rtic.c) binds it -- as task2's trampoline. */
+__attribute__((weak)) void lean_irq14_isr(void)
+{
+    Default_Handler();
+}
+
 void Reset_Handler(void)
 {
     uint32_t *src, *dst;
@@ -74,7 +81,7 @@ void (*const vectors[])(void) = {
     /* LM3S6965 external interrupts, IRQ0..IRQ34 */
     IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT,     /*  0- 4 */
     IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT,     /*  5- 9 */
-    IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, lean_irq13_isr, IRQ_DEFAULT,  /* 10-14 */
+    IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, lean_irq13_isr, lean_irq14_isr, /* 10-14 */
     IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT,
     IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT,
     IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT, IRQ_DEFAULT,
