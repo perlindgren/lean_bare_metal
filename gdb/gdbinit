@@ -1,0 +1,62 @@
+# GDB init for `make gdb` (expects `make debug` running in another terminal).
+set confirm off
+set pagination off
+set architecture arm
+set remotetimeout 10
+
+# QEMU's gdbstub: -s == -gdb tcp:127.0.0.1:1234, -S == frozen at reset.
+# 127.0.0.1, not "localhost": QEMU binds IPv4 only and ::1 probes stall.
+target remote 127.0.0.1:1234
+
+# Push the image into emulated RAM (QEMU already loaded it from the ELF,
+# but this keeps gdb's view authoritative and works with bare .bin too)
+load
+
+break main
+
+echo \n=== attached: QEMU lm3s6965evb (Cortex-M3) is frozen at reset ===\n
+echo r    -> run to the breakpoint in main\n
+echo si/n -> single-step; p guard; x/8xw $sp; info reg\n
+echo c    -> resume (program PARKS at the end; QEMU stays alive)\n\n
+
+# Edit code -> `(gdb) reload`: rebuilds, reloads the new image into the
+# still-running QEMU, resets the core, re-breaks at main. Only works while
+# the target is still alive (a finished program quits QEMU via semihosting).
+define reload
+  shell make -s >/dev/null
+  file build/firmware.elf
+  load
+  monitor system_reset
+  break main
+end
+document reload
+rebuild, load the new firmware into the live QEMU, reset to the vector
+table and break at main. For the Lean firmware:
+  shell make -s lean >/dev/null
+  file build/firmware-lean.elf
+  ... (same steps)
+end
+
+# Hot-swap the live QEMU between the two programs -- no QEMU restart.
+define loadc
+  shell make -s >/dev/null
+  file build/firmware.elf
+  load
+  monitor system_reset
+  break main
+end
+document loadc
+rebuild the C demo and swap it into the running QEMU
+end
+define loadlean
+  shell make -s lean >/dev/null
+  file build/firmware-lean.elf
+  load
+  monitor system_reset
+  break main
+end
+document loadlean
+rebuild the Lean firmware (lake -> C -> arm-gcc) and swap it into the
+running QEMU. When it finishes it prints 42 and parks in a WFI loop;
+QEMU stays alive for the next reload/load/swap.
+end

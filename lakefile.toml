@@ -1,0 +1,17 @@
+name = "lean_bare_metal"
+version = "0.1.0"
+defaultTargets = ["lean_bare_metal"]
+
+[[lean_lib]]
+name = "LeanBareMetal"
+
+# Device subset kept in its own target: never linked into the host exe,
+# so its unimplemented extern semihosting bridges don't break host linking.
+[[lean_lib]]
+name = "LeanBareMetalDevice"
+roots = ["LeanBareMetal.Device"]
+precompile = false
+
+[[lean_exe]]
+name = "lean_bare_metal"
+root = "Main"

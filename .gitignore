@@ -1,0 +1,10 @@
+# build trees (Makefile `BUILD=`, incl. build/test for lean-test)
+build/
+
+# lake artifacts
+.lake/
+
+# editors
+.vscode/
+
+# toolchain binaries are external; no local downloads expected
