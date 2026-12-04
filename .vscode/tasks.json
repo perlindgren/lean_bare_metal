@@ -1,0 +1,40 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "build",
+      "type": "shell",
+      "command": "make",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": ["$gcc"],
+      "presentation": { "reveal": "silent", "clear": true }
+    },
+    {
+      "label": "run",
+      "type": "shell",
+      "command": "make run",
+      "dependsOn": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "qemu: start",
+      "type": "shell",
+      "command": "kill $(cat build/qemu-vscode.pid 2>/dev/null) 2>/dev/null; sleep 0.2; qemu-system-arm -machine lm3s6965evb -nographic -semihosting -kernel build/firmware.elf -S -s < /dev/null & echo $! > build/qemu-vscode.pid; sleep 0.4; ss -ltn | grep -q ':1234 ' && echo 'gdbstub up on 127.0.0.1:1234' || echo 'ERROR: gdbstub not listening'",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "never",
+        "panel": "dedicated",
+        "group": "debug"
+      }
+    },
+    {
+      "label": "qemu: stop",
+      "type": "shell",
+      "command": "kill $(cat build/qemu-vscode.pid 2>/dev/null) 2>/dev/null; rm -f build/qemu-vscode.pid; true",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "reveal": "never", "panel": "shared", "group": "debug" }
+    }
+  ]
+}

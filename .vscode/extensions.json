@@ -1,0 +1,6 @@
+{
+  "recommendations": [
+    "leanprover.lean4",
+    "mjmorales.generic-lsp-proxy"
+  ]
+}

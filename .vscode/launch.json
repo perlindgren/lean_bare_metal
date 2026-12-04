@@ -1,0 +1,58 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug firmware (QEMU on :1234)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/firmware.elf",
+      "cwd": "${workspaceFolder}",
+      "MIMode": "gdb",
+      "miDebuggerPath": "/usr/bin/gdb",
+      "miDebuggerServerAddress": "127.0.0.1:1234",
+      "stopAtConnect": true,
+      "preLaunchTask": ["build", "qemu: start"],
+      "postDebugTask": "qemu: stop",
+      "setupCommands": [
+        {
+          "description": "Pretty-print MI output",
+          "text": "-enable-pretty-printing",
+          "ignoreFailures": true
+        },
+        {
+          "description": "Pin architecture to arm",
+          "text": "-gdb-set architecture arm",
+          "ignoreFailures": true
+        },
+        {
+          "description": "Break at main",
+          "text": "-break-insert main",
+          "ignoreFailures": true
+        }
+      ]
+    },
+    {
+      "name": "Attach to make debug (:1234)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/firmware.elf",
+      "cwd": "${workspaceFolder}",
+      "MIMode": "gdb",
+      "miDebuggerPath": "/usr/bin/gdb",
+      "miDebuggerServerAddress": "127.0.0.1:1234",
+      "stopAtConnect": true,
+      "setupCommands": [
+        {
+          "description": "Pretty-print MI output",
+          "text": "-enable-pretty-printing",
+          "ignoreFailures": true
+        },
+        {
+          "description": "Pin architecture to arm",
+          "text": "-gdb-set architecture arm",
+          "ignoreFailures": true
+        }
+      ]
+    }
+  ]
+}

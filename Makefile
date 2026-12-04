@@ -158,13 +158,21 @@ RTIC_OBJS := $(addprefix $(BUILD)/, lean_rt.o lean_shims.o lean_rtic.o \
 .PHONY: lean lean-gen lean-run lean-test lean-debug lean-gdb \
         lean-irq lean-irq-run lean-irq-test lean-irq-debug lean-irq-gdb \
         lean-rtic lean-rtic-run lean-rtic-test lean-rtic-debug lean-rtic-gdb \
-        fmt fmt-check
+        fmt fmt-check vscode
 
 # Formatting/linting via the lean-fmt lake dependency (same engine the
 # VS Code formatting uses through .vscode/lsp-proxy.json; --check exits
 # nonzero on drift, so it doubles as a CI gate).
 fmt:
 	$(LAKE) exe lean-fmt format
+
+# Machine-local editor wiring: the Generic LSP Proxy needs the lean-fmt
+# binary at an ABSOLUTE path (it does no ${workspaceFolder} expansion),
+# so .vscode/lsp-proxy.json is generated per checkout, not committed.
+# Run once per machine after `lake build` built the lean-fmt package;
+# everything else in .vscode/ IS committed.
+vscode:
+	@mkdir -p .vscode; printf '[\n  {\n    "languageId": "lean4",\n    "command": "$(CURDIR)/.lake/packages/lean-fmt/.lake/build/bin/lean-fmt",\n    "args": ["lsp", "--root", "$(CURDIR)"],\n    "fileExtensions": [".lean"],\n    "initializationOptions": { "debounceMs": 150 }\n  }\n]\n' > .vscode/lsp-proxy.json; echo "generated .vscode/lsp-proxy.json (root: $(CURDIR))"
 
 fmt-check:
 	$(LAKE) exe lean-fmt format --check

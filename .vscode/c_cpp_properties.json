@@ -1,0 +1,18 @@
+{
+  "version": 4,
+  "configurations": [
+    {
+      "name": "cortex-m3 (arm-none-eabi)",
+      "includePath": [
+        "${workspaceFolder}/src",
+        "${workspaceFolder}/linker"
+      ],
+      "defines": [],
+      "compilerPath": "/usr/bin/arm-none-eabi-gcc",
+      "compilerArgs": ["-mcpu=cortex-m3", "-mthumb", "-ffreestanding"],
+      "cStandard": "c17",
+      "cppStandard": "c++17",
+      "intelliSenseMode": "gcc-arm-arm32"
+    }
+  ]
+}

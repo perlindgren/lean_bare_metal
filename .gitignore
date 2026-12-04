@@ -4,8 +4,16 @@ build/
 # lake artifacts
 .lake/
 
-# editors
-.vscode/
+# editors: workspace tooling IS committed (settings, extensions, debug
+# configs); machine-local files stay out. Exception rule: lsp-proxy.json
+# needs absolute paths (the proxy extension does no ${workspaceFolder}
+# expansion), so `make vscode` generates it per checkout instead.
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+!.vscode/c_cpp_properties.json
 
 # toolchain binaries are external; no local downloads expected
 .lean-fmt-cache/
